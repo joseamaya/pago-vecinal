@@ -43,6 +43,22 @@ class TestLogin:
             await client.post("/auth/login", data={"username": "admin@test.com", "password": "pass"})
             mock_auth.assert_called_once_with("admin@test.com", "pass")
 
+    @pytest.mark.asyncio
+    async def test_login_inactive_user_returns_403(self, client):
+        from app.auth.utils import InactiveUserError
+
+        with patch(
+            "app.routes.auth.authenticate_user",
+            new_callable=AsyncMock,
+            side_effect=InactiveUserError(),
+        ):
+            response = await client.post(
+                "/auth/login",
+                data={"username": "inactive@test.com", "password": "test"},
+            )
+        assert response.status_code == 403
+        assert "desactivado" in response.json()["detail"].lower()
+
 
 class TestLoginRateLimit:
     @pytest.mark.asyncio

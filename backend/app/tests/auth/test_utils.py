@@ -2,6 +2,7 @@ import pytest
 from unittest.mock import patch, AsyncMock, MagicMock
 from fastapi import HTTPException
 from app.auth.utils import (
+    InactiveUserError,
     verify_password, get_password_hash, create_access_token,
     verify_token, authenticate_user, get_current_user
 )
@@ -78,6 +79,14 @@ class TestAuthenticateUser:
                 user = await authenticate_user(mock_user.email, "wrong")
                 assert user is None
 
+    @pytest.mark.asyncio
+    async def test_inactive_user_raises(self, mock_user):
+        mock_user.is_active = False
+        with patch("app.auth.utils.User") as MockUser:
+            MockUser.find_one = AsyncMock(return_value=mock_user)
+            with pytest.raises(InactiveUserError):
+                await authenticate_user(mock_user.email, "test-password")
+
 
 class TestGetCurrentUser:
     @pytest.mark.asyncio
@@ -102,3 +111,14 @@ class TestGetCurrentUser:
             with pytest.raises(HTTPException) as exc:
                 await get_current_user(token)
             assert exc.value.status_code == 401
+
+    @pytest.mark.asyncio
+    async def test_inactive_user_token_raises_401(self, mock_user):
+        mock_user.is_active = False
+        with patch("app.auth.utils.User") as MockUser:
+            MockUser.find_one = AsyncMock(return_value=mock_user)
+            token = create_access_token(data={"sub": mock_user.email})
+            with pytest.raises(HTTPException) as exc:
+                await get_current_user(token)
+            assert exc.value.status_code == 401
+            assert "desactivado" in exc.value.detail.lower()

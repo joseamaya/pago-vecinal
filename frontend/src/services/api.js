@@ -52,6 +52,7 @@ export const usersAPI = {
   changePassword: (data) => api.put('/users/me/password', data),
   createUser: (userData) => api.post('/users/', userData),
   updateUser: (id, userData) => api.put(`/users/${id}`, userData),
+  resetPassword: (id, data) => api.put(`/users/${id}/password`, data),
   deleteUser: (id) => api.delete(`/users/${id}`),
 };
 
@@ -61,6 +62,7 @@ export const ownersAPI = {
   getOwner: (id) => api.get(`/owners/${id}`),
   createOwner: (ownerData) => api.post('/owners/', ownerData),
   updateOwner: (id, ownerData) => api.put(`/owners/${id}`, ownerData),
+  bulkLinkOwners: () => api.post('/owners/bulk-link'),
   deleteOwner: (id) => api.delete(`/owners/${id}`),
 };
 

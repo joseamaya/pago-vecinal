@@ -9,6 +9,11 @@ from ..config.settings import settings
 
 logger = logging.getLogger(__name__)
 
+
+class InactiveUserError(Exception):
+    """Raised when credentials are valid but the account is disabled."""
+
+
 SECRET_KEY = settings.SECRET_KEY
 ALGORITHM = settings.ALGORITHM
 ACCESS_TOKEN_EXPIRE_MINUTES = settings.ACCESS_TOKEN_EXPIRE_MINUTES
@@ -45,6 +50,8 @@ async def authenticate_user(email: str, password: str) -> Optional[User]:
         return None
     if not verify_password(password, user.password_hash):
         return None
+    if not user.is_active:
+        raise InactiveUserError()
     return user
 
 async def get_current_user(token: str) -> User:
@@ -59,4 +66,10 @@ async def get_current_user(token: str) -> User:
     user = await User.find_one(User.email == email)
     if user is None:
         raise credentials_exception
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Usuario desactivado. Contacta al administrador.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     return user

@@ -172,6 +172,82 @@ class TestUpdateUser:
         assert response.status_code == 404
 
 
+class TestUpdateGuards:
+    @pytest.mark.asyncio
+    async def test_cannot_deactivate_self(
+        self, client, mongomock_db, test_user, auth_headers_admin
+    ):
+        response = await client.put(
+            f"/users/{test_user.id}",
+            json={"is_active": False},
+            headers=auth_headers_admin,
+        )
+        assert response.status_code == 400
+        assert "propia cuenta" in response.json()["detail"].lower()
+
+    @pytest.mark.asyncio
+    async def test_cannot_use_email_already_registered(
+        self, client, mongomock_db, test_user, test_owner_user, auth_headers_admin
+    ):
+        response = await client.put(
+            f"/users/{test_owner_user.id}",
+            json={"email": test_user.email},
+            headers=auth_headers_admin,
+        )
+        assert response.status_code == 400
+        assert "already registered" in response.json()["detail"].lower()
+
+
+class TestResetPassword:
+    @pytest.mark.asyncio
+    async def test_admin_can_reset(
+        self, client, mongomock_db, test_owner_user, auth_headers_admin
+    ):
+        from app.auth.utils import verify_password
+        from app.models.user import User
+
+        response = await client.put(
+            f"/users/{test_owner_user.id}/password",
+            json={"new_password": "ResetPass123"},
+            headers=auth_headers_admin,
+        )
+        assert response.status_code == 200
+
+        user = await User.get(test_owner_user.id)
+        assert verify_password("ResetPass123", user.password_hash)
+
+    @pytest.mark.asyncio
+    async def test_rejects_short_password(
+        self, client, mongomock_db, test_owner_user, auth_headers_admin
+    ):
+        response = await client.put(
+            f"/users/{test_owner_user.id}/password",
+            json={"new_password": "123"},
+            headers=auth_headers_admin,
+        )
+        assert response.status_code == 400
+
+    @pytest.mark.asyncio
+    async def test_owner_cannot_reset_other_user(
+        self, client, mongomock_db, test_user, auth_headers_owner
+    ):
+        response = await client.put(
+            f"/users/{test_user.id}/password",
+            json={"new_password": "ResetPass123"},
+            headers=auth_headers_owner,
+        )
+        assert response.status_code == 403
+
+    @pytest.mark.asyncio
+    async def test_not_found(self, client, mongomock_db, auth_headers_admin):
+        response = await client.put(
+            "/users/507f1f77bcf86cd799439999/password",
+            json={"new_password": "ResetPass123"},
+            headers=auth_headers_admin,
+        )
+        assert response.status_code == 404
+
+
 class TestChangePassword:
     @pytest.mark.asyncio
     async def test_changes_password(
@@ -226,16 +302,16 @@ class TestChangePassword:
 class TestDeleteUser:
     @pytest.mark.asyncio
     async def test_admin_can_delete(
-        self, client, mongomock_db, test_user, auth_headers_admin
+        self, client, mongomock_db, test_user, test_owner_user, auth_headers_admin
     ):
         from app.models.user import User
 
-        user_id = str(test_user.id)
+        user_id = str(test_owner_user.id)
         response = await client.delete(f"/users/{user_id}", headers=auth_headers_admin)
         assert response.status_code == 200
 
         remaining = await User.find_all().to_list()
-        assert len(remaining) == 0
+        assert [str(user.id) for user in remaining] == [str(test_user.id)]
 
     @pytest.mark.asyncio
     async def test_delete_unlinks_owner(
@@ -251,6 +327,16 @@ class TestDeleteUser:
         refreshed = await Owner.get(test_owner.id)
         assert refreshed is not None
         assert refreshed.user is None
+
+    @pytest.mark.asyncio
+    async def test_cannot_delete_self(
+        self, client, mongomock_db, test_user, auth_headers_admin
+    ):
+        response = await client.delete(
+            f"/users/{test_user.id}", headers=auth_headers_admin
+        )
+        assert response.status_code == 400
+        assert "propia cuenta" in response.json()["detail"].lower()
 
     @pytest.mark.asyncio
     async def test_not_found(self, client, mongomock_db, auth_headers_admin):

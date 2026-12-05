@@ -22,6 +22,13 @@ class TestNormalizePersonName:
     def test_single_letter_surnames(self):
         assert normalize_person_name("JOSE DE LA O") == "Jose de la O"
 
+    def test_uppercases_roman_numeral_suffixes(self):
+        assert normalize_person_name("juan perez ii") == "Juan Perez II"
+        assert normalize_person_name("ANA MARIA SOTO ix") == "Ana Maria Soto IX"
+
+    def test_does_not_treat_regular_words_as_roman_numerals(self):
+        assert normalize_person_name("maximiliano div") == "Maximiliano Div"
+
     def test_none_returns_none(self):
         assert normalize_person_name(None) is None
 

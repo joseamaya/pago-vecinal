@@ -4,15 +4,18 @@ import {
   Box,
   Button,
   FormControl,
+  FormControlLabel,
   InputLabel,
   MenuItem,
   Select,
+  Switch,
   TextField,
 } from '@mui/material';
 import {
   Add as AddIcon,
   DeleteOutline as DeleteIcon,
   EditOutlined as EditIcon,
+  LockResetOutlined as ResetPasswordIcon,
 } from '@mui/icons-material';
 import { useAuth } from '../contexts/AuthContext';
 import { usersAPI } from '../services/api';
@@ -33,7 +36,14 @@ import { useTableState } from '../hooks/useTableState';
 import { useFormValidation } from '../hooks/useFormValidation';
 import { email, minLength, phone, required } from '../utils/validators';
 
-const EMPTY_USER = { email: '', full_name: '', phone: '', role: 'owner', password: '' };
+const EMPTY_USER = {
+  email: '',
+  full_name: '',
+  phone: '',
+  role: 'owner',
+  password: '',
+  is_active: true,
+};
 
 const UserManagement = () => {
   const { user: currentUser, isAdmin } = useAuth();
@@ -47,6 +57,10 @@ const UserManagement = () => {
   const [open, setOpen] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
   const [formData, setFormData] = useState(EMPTY_USER);
+  const [resetTarget, setResetTarget] = useState(null);
+  const [newPassword, setNewPassword] = useState('');
+  const [resettingPassword, setResettingPassword] = useState(false);
+  const [resetError, setResetError] = useState('');
   const schema = useMemo(
     () => ({
       email: [required('Ingresa el correo electrónico.'), email()],
@@ -129,6 +143,7 @@ const UserManagement = () => {
         phone: user.phone || '',
         role: String(user.role || 'owner').toLowerCase(),
         password: '',
+        is_active: user.is_active !== false,
       });
     } else {
       setEditingUser(null);
@@ -152,13 +167,20 @@ const UserManagement = () => {
     setSaving(true);
     try {
       if (editingUser) {
-        await usersAPI.updateUser(editingUser.id, formData);
+        await usersAPI.updateUser(editingUser.id, {
+          email: formData.email,
+          full_name: formData.full_name,
+          phone: formData.phone,
+          is_active: formData.is_active,
+        });
         toast.success('Usuario actualizado correctamente');
       } else {
-        await usersAPI.createUser(formData);
+        const createData = { ...formData };
+        delete createData.is_active;
+        await usersAPI.createUser(createData);
         toast.success('Usuario creado correctamente');
       }
-      fetchUsers();
+      await fetchUsers();
       handleCloseDialog();
     } catch (err) {
       if (!isNetworkError(err)) {
@@ -180,13 +202,49 @@ const UserManagement = () => {
 
     try {
       await usersAPI.deleteUser(user.id);
+      await fetchUsers();
       toast.success('Usuario eliminado correctamente');
-      fetchUsers();
     } catch (err) {
       if (!isNetworkError(err)) {
         toast.error('No pudimos eliminar el usuario');
       }
       console.error('Error deleting user:', err);
+    }
+  };
+
+  const handleOpenReset = (user) => {
+    setResetTarget(user);
+    setNewPassword('');
+    setResetError('');
+  };
+
+  const handleCloseReset = () => {
+    setResetTarget(null);
+    setNewPassword('');
+    setResetError('');
+  };
+
+  const handleResetPassword = async (event) => {
+    event.preventDefault();
+    if (newPassword.length < 6) {
+      setResetError('La contraseña debe tener al menos 6 caracteres.');
+      return;
+    }
+    setResettingPassword(true);
+    setResetError('');
+    try {
+      await usersAPI.resetPassword(resetTarget.id, { new_password: newPassword });
+      toast.success('Contraseña restablecida correctamente');
+      handleCloseReset();
+    } catch (err) {
+      if (!isNetworkError(err)) {
+        setResetError(
+          err.response?.data?.detail || 'No pudimos restablecer la contraseña.'
+        );
+      }
+      console.error('Error resetting password:', err);
+    } finally {
+      setResettingPassword(false);
     }
   };
 
@@ -281,6 +339,11 @@ const UserManagement = () => {
             items={[
               { label: 'Editar', icon: <EditIcon fontSize="small" />, onClick: () => handleOpenDialog(user) },
               {
+                label: 'Restablecer contraseña',
+                icon: <ResetPasswordIcon fontSize="small" />,
+                onClick: () => handleOpenReset(user),
+              },
+              {
                 label: 'Eliminar',
                 icon: <DeleteIcon fontSize="small" />,
                 color: 'error',
@@ -349,17 +412,27 @@ const UserManagement = () => {
             error={Boolean(errors.phone)}
             helperText={errors.phone}
           />
-          <FormControl fullWidth>
-            <InputLabel>Rol</InputLabel>
-            <Select
-              value={formData.role}
-              onChange={(event) => setFormData({ ...formData, role: event.target.value })}
+          {editingUser ? (
+            <TextField
               label="Rol"
-            >
-              <MenuItem value="owner">Propietario</MenuItem>
-              <MenuItem value="admin">Administrador</MenuItem>
-            </Select>
-          </FormControl>
+              value={formData.role === 'admin' ? 'Administrador' : 'Propietario'}
+              fullWidth
+              disabled
+              helperText="El rol no se puede cambiar desde esta pantalla."
+            />
+          ) : (
+            <FormControl fullWidth>
+              <InputLabel>Rol</InputLabel>
+              <Select
+                value={formData.role}
+                onChange={(event) => setFormData({ ...formData, role: event.target.value })}
+                label="Rol"
+              >
+                <MenuItem value="owner">Propietario</MenuItem>
+                <MenuItem value="admin">Administrador</MenuItem>
+              </Select>
+            </FormControl>
+          )}
           {!editingUser && (
             <TextField
               name="password"
@@ -374,6 +447,50 @@ const UserManagement = () => {
               helperText={errors.password || 'Mínimo 6 caracteres. El usuario podrá cambiarla luego.'}
             />
           )}
+          {editingUser && (
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={formData.is_active}
+                  onChange={(event) =>
+                    setFormData({ ...formData, is_active: event.target.checked })
+                  }
+                  disabled={editingUser.id === currentUser?.id}
+                />
+              }
+              label="Cuenta activa"
+            />
+          )}
+        </Box>
+      </FormDialog>
+
+      <FormDialog
+        open={Boolean(resetTarget)}
+        onClose={handleCloseReset}
+        onSubmit={handleResetPassword}
+        title="Restablecer contraseña"
+        subtitle={resetTarget ? resetTarget.email : ''}
+        submitLabel="Restablecer"
+        savingLabel="Restableciendo…"
+        saving={resettingPassword}
+        error={resetError}
+        maxWidth="xs"
+      >
+        <Box sx={{ pt: 1 }}>
+          <TextField
+            autoFocus
+            name="new_password"
+            label="Nueva contraseña"
+            type="password"
+            fullWidth
+            required
+            value={newPassword}
+            onChange={(event) => {
+              setNewPassword(event.target.value);
+              setResetError('');
+            }}
+            helperText="Mínimo 6 caracteres. Comunícasela al usuario por un canal seguro."
+          />
         </Box>
       </FormDialog>
     </PageContainer>
