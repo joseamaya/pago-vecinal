@@ -15,6 +15,7 @@ import {
   Add as AddIcon,
   DeleteOutline as DeleteIcon,
   EditOutlined as EditIcon,
+  LinkOutlined as LinkIcon,
 } from '@mui/icons-material';
 import { useAuth } from '../contexts/AuthContext';
 import { ownersAPI, usersAPI } from '../services/api';
@@ -51,6 +52,7 @@ const OwnerManagement = () => {
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [bulkLinking, setBulkLinking] = useState(false);
   const [error, setError] = useState('');
   const [formError, setFormError] = useState('');
   const [open, setOpen] = useState(false);
@@ -198,7 +200,7 @@ const OwnerManagement = () => {
         await ownersAPI.createOwner(payload);
         toast.success('Propietario creado correctamente');
       }
-      fetchData();
+      await fetchData();
       handleCloseDialog();
     } catch (err) {
       if (!isNetworkError(err)) {
@@ -220,13 +222,50 @@ const OwnerManagement = () => {
 
     try {
       await ownersAPI.deleteOwner(owner.id);
+      await fetchData();
       toast.success('Propietario eliminado correctamente');
-      fetchData();
     } catch (err) {
       if (!isNetworkError(err)) {
         toast.error(err.response?.data?.detail || 'No pudimos eliminar el propietario');
       }
       console.error('Error deleting owner:', err);
+    }
+  };
+
+  const handleBulkLink = async () => {
+    const confirmed = await confirm({
+      title: 'Vincular cuentas automáticamente',
+      message:
+        'Se vincularán los propietarios sin cuenta con usuarios del mismo email o teléfono. Solo se vinculan usuarios con rol Propietario. ¿Continuar?',
+      confirmLabel: 'Vincular',
+    });
+    if (!confirmed) return;
+
+    setBulkLinking(true);
+    try {
+      const { data } = await ownersAPI.bulkLinkOwners();
+      const summary = [
+        `${data.linked} vinculado(s)`,
+        data.skipped_no_match ? `${data.skipped_no_match} sin coincidencia` : null,
+        data.skipped_no_contact ? `${data.skipped_no_contact} sin email/teléfono` : null,
+        data.skipped_inactive_user ? `${data.skipped_inactive_user} con cuenta inactiva` : null,
+        data.skipped_user_linked ? `${data.skipped_user_linked} con cuenta ya usada` : null,
+      ].filter(Boolean);
+      const message = summary.join(' · ');
+
+      if (data.linked > 0) {
+        await fetchData();
+        toast.success(`Vinculación completada: ${message}`);
+      } else {
+        toast.info(`No se vinculó ninguna cuenta: ${message}`);
+      }
+    } catch (err) {
+      if (!isNetworkError(err)) {
+        toast.error(err.response?.data?.detail || 'No pudimos vincular las cuentas.');
+      }
+      console.error('Error bulk linking owners:', err);
+    } finally {
+      setBulkLinking(false);
     }
   };
 
@@ -284,9 +323,19 @@ const OwnerManagement = () => {
         title="Propietarios"
         subtitle="Registra los datos de los propietarios y vincula sus cuentas de acceso."
         actions={
-          <Button variant="contained" startIcon={<AddIcon />} onClick={() => handleOpenDialog()}>
-            Nuevo propietario
-          </Button>
+          <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+            <Button
+              variant="outlined"
+              startIcon={<LinkIcon />}
+              onClick={handleBulkLink}
+              disabled={bulkLinking || loading}
+            >
+              {bulkLinking ? 'Vinculando…' : 'Vincular cuentas'}
+            </Button>
+            <Button variant="contained" startIcon={<AddIcon />} onClick={() => handleOpenDialog()}>
+              Nuevo propietario
+            </Button>
+          </Box>
         }
       />
 

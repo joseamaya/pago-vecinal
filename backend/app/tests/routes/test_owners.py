@@ -121,6 +121,129 @@ class TestUpdateOwner:
         assert response.json()["user_id"] is None
 
 
+class TestBulkLinkOwners:
+    @pytest.mark.asyncio
+    async def test_links_by_email(
+        self, client, mongomock_db, auth_headers_admin
+    ):
+        from app.models.owner import Owner
+        from app.models.user import User, UserRole
+
+        user = User(
+            email="ana@example.com",
+            password_hash="hash",
+            role=UserRole.OWNER,
+            full_name="Ana Perez",
+            is_active=True,
+        )
+        await user.insert()
+        owner = Owner(full_name="Ana Perez", email="ana@example.com")
+        await owner.insert()
+
+        response = await client.post("/owners/bulk-link", headers=auth_headers_admin)
+        assert response.status_code == 200
+        data = response.json()
+        assert data["linked"] == 1
+        assert data["items"][0]["matched_by"] == "email"
+
+        refreshed = await Owner.get(owner.id)
+        assert str(refreshed.user.ref.id) == str(user.id)
+
+    @pytest.mark.asyncio
+    async def test_links_by_normalized_phone(
+        self, client, mongomock_db, auth_headers_admin
+    ):
+        from app.models.owner import Owner
+        from app.models.user import User, UserRole
+
+        user = User(
+            email="luis@example.com",
+            password_hash="hash",
+            role=UserRole.OWNER,
+            full_name="Luis Diaz",
+            phone="999-111-222",
+            is_active=True,
+        )
+        await user.insert()
+        owner = Owner(full_name="Luis Diaz", phone="999111222")
+        await owner.insert()
+
+        response = await client.post("/owners/bulk-link", headers=auth_headers_admin)
+        assert response.status_code == 200
+        data = response.json()
+        assert data["linked"] == 1
+        assert data["items"][0]["matched_by"] == "phone"
+
+    @pytest.mark.asyncio
+    async def test_skips_user_already_linked(
+        self, client, mongomock_db, auth_headers_admin
+    ):
+        from app.models.owner import Owner
+        from app.models.user import User, UserRole
+
+        user = User(
+            email="ana@example.com",
+            password_hash="hash",
+            role=UserRole.OWNER,
+            full_name="Ana Perez",
+            is_active=True,
+        )
+        await user.insert()
+        first = Owner(full_name="Ana Perez", email="ana@example.com")
+        second = Owner(full_name="Ana Perez", email="ana@example.com")
+        await first.insert()
+        await second.insert()
+
+        response = await client.post("/owners/bulk-link", headers=auth_headers_admin)
+        data = response.json()
+        assert data["linked"] == 1
+        assert data["skipped_user_linked"] == 1
+
+    @pytest.mark.asyncio
+    async def test_reports_skipped_reasons(
+        self, client, mongomock_db, auth_headers_admin
+    ):
+        from app.models.owner import Owner
+        from app.models.user import User, UserRole
+
+        admin = User(
+            email="admin-extra@example.com",
+            password_hash="hash",
+            role=UserRole.ADMIN,
+            full_name="Another Admin",
+            is_active=True,
+        )
+        await admin.insert()
+        inactive = User(
+            email="inactive@example.com",
+            password_hash="hash",
+            role=UserRole.OWNER,
+            full_name="Inactive Owner",
+            is_active=False,
+        )
+        await inactive.insert()
+
+        await Owner(full_name="No Contact").insert()
+        await Owner(full_name="No Match", email="missing@example.com").insert()
+        await Owner(full_name="Not Owner", email="admin-extra@example.com").insert()
+        await Owner(full_name="Inactive Owner", email="inactive@example.com").insert()
+
+        response = await client.post("/owners/bulk-link", headers=auth_headers_admin)
+        data = response.json()
+        assert data["linked"] == 0
+        assert data["skipped_no_contact"] == 1
+        assert data["skipped_no_match"] == 1
+        assert data["skipped_not_owner"] == 1
+        assert data["skipped_inactive_user"] == 1
+
+    @pytest.mark.asyncio
+    async def test_owner_gets_403(
+        self, client, mongomock_db, auth_headers_owner
+    ):
+        response = await client.post("/owners/bulk-link", headers=auth_headers_owner)
+        assert response.status_code == 403
+
+
 class TestDeleteOwner:
     @pytest.mark.asyncio
     async def test_cannot_delete_linked_owner(

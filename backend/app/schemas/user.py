@@ -34,6 +34,10 @@ class PasswordChange(BaseModel):
     new_password: str
 
 
+class PasswordReset(BaseModel):
+    new_password: str
+
+
 class UserResponse(BaseModel):
     id: str
     email: EmailStr

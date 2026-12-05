@@ -4,13 +4,23 @@ from typing import List, Optional
 from ..models.owner import Owner
 from ..models.property import Property
 from ..models.user import User, UserRole
-from ..schemas.owner import OwnerCreate, OwnerUpdate, OwnerResponse
+from ..schemas.owner import (
+    OwnerBulkLinkItem,
+    OwnerBulkLinkResponse,
+    OwnerCreate,
+    OwnerResponse,
+    OwnerUpdate,
+)
 from ..dependencies.auth import require_admin
 from ..services.ownership_service import sync_owner_cache, validate_user_link
 from ..utils.links import link_id
 from ..utils.names import person_name_key
 
 router = APIRouter()
+
+
+def _phone_key(value) -> str:
+    return "".join(char for char in str(value or "") if char.isdigit())
 
 
 def _owner_response(owner: Owner) -> OwnerResponse:
@@ -91,6 +101,83 @@ async def create_owner(
 
     await owner.insert()
     return _owner_response(owner)
+
+
+@router.post("/bulk-link", response_model=OwnerBulkLinkResponse)
+async def bulk_link_owners(current_user: User = Depends(require_admin)):
+    owners = await Owner.find_all().to_list()
+    users = await User.find_all().to_list()
+
+    users_by_email = {str(user.email).lower(): user for user in users}
+    users_by_phone: dict[str, list[User]] = {}
+    for user in users:
+        key = _phone_key(user.phone)
+        if key:
+            users_by_phone.setdefault(key, []).append(user)
+
+    linked_user_ids = {
+        linked for linked in (link_id(owner.user) for owner in owners) if linked
+    }
+
+    result = OwnerBulkLinkResponse(
+        linked=0,
+        skipped_no_contact=0,
+        skipped_no_match=0,
+        skipped_not_owner=0,
+        skipped_inactive_user=0,
+        skipped_user_linked=0,
+    )
+
+    for owner in owners:
+        if owner.user:
+            continue
+
+        user = None
+        matched_by = None
+        email_key = str(owner.email).lower() if owner.email else None
+        phone_key = _phone_key(owner.phone)
+
+        if email_key:
+            user = users_by_email.get(email_key)
+            matched_by = "email" if user else None
+        if user is None and phone_key:
+            phone_matches = users_by_phone.get(phone_key, [])
+            if len(phone_matches) == 1:
+                user = phone_matches[0]
+                matched_by = "phone"
+
+        if user is None:
+            if not email_key and not phone_key:
+                result.skipped_no_contact += 1
+            else:
+                result.skipped_no_match += 1
+            continue
+
+        if user.role != UserRole.OWNER:
+            result.skipped_not_owner += 1
+            continue
+        if not user.is_active:
+            result.skipped_inactive_user += 1
+            continue
+        if str(user.id) in linked_user_ids:
+            result.skipped_user_linked += 1
+            continue
+
+        owner.user = user
+        await owner.save()
+        linked_user_ids.add(str(user.id))
+        result.linked += 1
+        result.items.append(
+            OwnerBulkLinkItem(
+                owner_id=str(owner.id),
+                owner_name=owner.full_name,
+                user_id=str(user.id),
+                user_email=user.email,
+                matched_by=matched_by,
+            )
+        )
+
+    return result
 
 
 @router.get("/{owner_id}", response_model=OwnerResponse)

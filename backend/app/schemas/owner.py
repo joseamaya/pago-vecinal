@@ -42,3 +42,21 @@ class OwnerResponse(BaseModel):
     email: Optional[EmailStr] = None
     user_id: Optional[str] = None
     is_active: bool
+
+
+class OwnerBulkLinkItem(BaseModel):
+    owner_id: str
+    owner_name: str
+    user_id: str
+    user_email: EmailStr
+    matched_by: str
+
+
+class OwnerBulkLinkResponse(BaseModel):
+    linked: int
+    skipped_no_contact: int
+    skipped_no_match: int
+    skipped_not_owner: int
+    skipped_inactive_user: int
+    skipped_user_linked: int
+    items: list[OwnerBulkLinkItem] = []
