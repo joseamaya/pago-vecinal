@@ -29,7 +29,7 @@ test('admin creates an owner account that can update profile and change password
   await page.getByRole('button', { name: 'Nuevo propietario' }).first().click();
   await page.getByLabel('Nombre completo').fill(fullName);
   await page.getByLabel('Teléfono', { exact: true }).fill('999999999');
-  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Email', { exact: true }).fill(email);
   await page.getByLabel('Cuenta vinculada').click();
   await page.getByRole('option', { name: new RegExp(email) }).click();
   await page.getByRole('button', { name: 'Crear propietario' }).click();
