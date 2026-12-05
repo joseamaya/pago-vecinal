@@ -261,13 +261,18 @@ Once the server is running, visit `http://localhost:8000/docs` for interactive S
 - `POST /users/` - Create a user (Admin only)
 - `GET /users/{user_id}` - Get user details (Admin only)
 - `PUT /users/{user_id}` - Update user (Admin only)
+- `PUT /users/{user_id}/password` - Reset a user password (Admin only)
 - `DELETE /users/{user_id}` - Delete user (Admin only)
+
+Inactive users cannot log in or keep using an existing token. Admins cannot
+deactivate or delete their own account, and the last active admin is protected.
 
 ### Owners
 - `GET /owners/` - List owners (Admin only)
 - `POST /owners/` - Create an owner (Admin only)
 - `GET /owners/{owner_id}` - Get owner details (Admin only)
 - `PUT /owners/{owner_id}` - Update an owner or link a user account (Admin only)
+- `POST /owners/bulk-link` - Link unlinked owners to owner users by email or normalized phone (Admin only)
 - `DELETE /owners/{owner_id}` - Delete an owner (Admin only, blocked if linked to a property)
 
 ### Properties
