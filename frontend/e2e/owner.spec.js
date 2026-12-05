@@ -18,7 +18,7 @@ test('admin creates an owner account that can update profile and change password
   await page.getByRole('button', { name: 'Nuevo usuario' }).first().click();
   await page.getByLabel('Correo electrónico').fill(email);
   await page.getByLabel('Nombre completo').fill(fullName);
-  await page.getByLabel('Teléfono').fill('999999999');
+  await page.getByLabel('Teléfono', { exact: true }).fill('999999999');
   await page.getByLabel('Contraseña inicial').fill(initialPassword);
   await page.getByRole('button', { name: 'Crear usuario' }).click();
   await expect(page.getByText('Usuario creado correctamente')).toBeVisible();
@@ -28,7 +28,7 @@ test('admin creates an owner account that can update profile and change password
 
   await page.getByRole('button', { name: 'Nuevo propietario' }).first().click();
   await page.getByLabel('Nombre completo').fill(fullName);
-  await page.getByLabel('Teléfono').fill('999999999');
+  await page.getByLabel('Teléfono', { exact: true }).fill('999999999');
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Cuenta vinculada').click();
   await page.getByRole('option', { name: new RegExp(email) }).click();
